@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Квиз · «Я заберу твою семью»</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  :root {
+    --bg: #1b1026; --panel: #2a1a3a; --panel2: #3b2950; --text: #fff; --muted: #c9b8dc;
+    --a1: #e21b3c; --a2: #1368ce; --a3: #d89e00; --a4: #26890c;
+    --ok: #2ecc71; --bad: #e74c3c; --accent: #ff4f8b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", Roboto, Arial, sans-serif; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; color: #fff; }
+  input, textarea, select { font: inherit; }
+  .hidden { display: none !important; }
+  .btn { background: #4a3361; padding: 10px 16px; }
+  .btn:hover { filter: brightness(1.15); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.primary { background: var(--accent); font-weight: 700; font-size: 18px; padding: 12px 24px; }
+  .btn.small { padding: 6px 10px; font-size: 14px; }
+  .hint { color: var(--muted); font-size: 14px; }
+  .warn { color: #ffb3b3; font-size: 14px; margin-top: 6px; }
+  .okmark { color: var(--ok); font-size: 13px; }
+  .net { font-size: 14px; }
+  .net.on { color: var(--ok); } .net.off { color: #ffb3b3; }
+  .c0 { background: var(--a1); } .c1 { background: var(--a2); } .c2 { background: var(--a3); } .c3 { background: var(--a4); }
+  .shape { font-size: 1.3em; width: 1.3em; text-align: center; flex: none; }
+
+  /* ---------- Setup ---------- */
+  #setup { max-width: 1100px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { margin: 0 0 4px; font-size: 30px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    background: var(--panel); padding: 14px; border-radius: 14px; margin-bottom: 16px; }
+  .field { padding: 8px; border-radius: 8px; border: 0; width: 100%; }
+  details.rnd { background: var(--panel); border-radius: 14px; margin-bottom: 14px; }
+  details.rnd > summary { padding: 14px 16px; cursor: pointer; font-size: 20px; font-weight: 700; display: flex;
+    gap: 10px; align-items: center; list-style: none; }
+  details.rnd > summary::-webkit-details-marker { display: none; }
+  details.rnd > summary::before { content: "▸"; transition: transform .2s; }
+  details.rnd[open] > summary::before { transform: rotate(90deg); }
+  details.rnd > summary .rs { margin-left: auto; font-size: 14px; font-weight: 400; }
+  .rbody { padding: 0 16px 16px; }
+  .rhead { display: grid; grid-template-columns: 1fr 230px 120px; gap: 10px; }
+  .rhead label, .q label { display: block; font-size: 13px; color: var(--muted); margin: 6px 0 3px; }
+  .rtools { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .q { background: var(--panel2); border-radius: 12px; padding: 12px; margin-top: 10px;
+    display: grid; grid-template-columns: 240px 1fr; gap: 14px; }
+  .q.nomedia { grid-template-columns: 1fr; }
+  .q .qn { font-weight: 700; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .q .media img, .q .media video { width: 100%; max-height: 180px; object-fit: contain; background: #000; border-radius: 8px; display: block; }
+  .q .media .ph { height: 120px; border: 2px dashed #6a5585; border-radius: 8px; display: flex; align-items: center;
+    justify-content: center; color: var(--muted); font-size: 13px; text-align: center; padding: 6px; }
+  .q .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .opt { display: flex; gap: 6px; align-items: center; border-radius: 8px; padding: 4px 6px; }
+  .opt input[type=text] { flex: 1; }
+  .opt input[type=radio] { width: 20px; height: 20px; accent-color: #fff; }
+  @media (max-width: 800px) { .q, .rhead { grid-template-columns: 1fr; } .opts { grid-template-columns: 1fr; } }
+
+  /* ---------- Host game ---------- */
+  #game { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; }
+  #topbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px;
+    background: #120a1a; font-size: 18px; z-index: 3; gap: 12px; }
+  #topbar .btn { background: #333; }
+  #joinHint { font-size: 16px; color: var(--muted); }
+  #joinHint b { color: #fff; letter-spacing: 2px; }
+  #stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 30%, #3a1752, #120a1a); }
+  #gvideo, #gimg { width: 100%; height: 100%; object-fit: contain; }
+  #gvideo { background: #000; }
+  #bigText { font-size: clamp(28px, 4.5vw, 60px); font-weight: 800; text-align: center; padding: 30px 6vw; line-height: 1.2; }
+  #playBtn { position: absolute; font-size: 28px; padding: 20px 40px; }
+  #freeze { position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+    background: var(--accent); padding: 6px 18px; border-radius: 30px; font-weight: 700; font-size: 20px; }
+  #timer { position: absolute; top: 16px; right: 20px; min-width: 90px; height: 90px; border-radius: 45px; padding: 0 16px;
+    background: #5a2a8a; display: flex; align-items: center; justify-content: center;
+    font-size: 40px; font-weight: 800; border: 4px solid #fff; }
+  #timer.low { background: var(--a1); }
+  #timer.huge { position: static; height: auto; font-size: clamp(80px, 16vw, 200px); border-radius: 30px; padding: 10px 50px; margin-top: 10px; }
+  #answeredBox { position: absolute; top: 16px; left: 20px; background: rgba(0,0,0,.7); border-radius: 14px;
+    padding: 8px 16px; font-size: 20px; text-align: center; }
+  #answeredBox b { font-size: 38px; display: block; }
+  #panel { background: var(--bg); padding: 14px 16px 16px; max-height: 55vh; overflow: auto; }
+  #qtext { text-align: center; font-size: clamp(20px, 3vw, 34px); font-weight: 700; margin-bottom: 12px; }
+  #answers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ans { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: 12px;
+    font-size: clamp(18px, 2.3vw, 30px); font-weight: 700; transition: opacity .3s, transform .3s; min-height: 66px; }
+  .ans.dim { opacity: .3; }
+  .ans.correct { outline: 6px solid #fff; transform: scale(1.02); }
+  .ans .cnt { margin-left: auto; background: rgba(0,0,0,.35); border-radius: 30px; padding: 2px 14px; font-size: .9em; }
+  .ans.correct .cnt::before { content: "✔ "; }
+  #reveal { text-align: center; }
+  #reveal .right { display: inline-block; background: var(--a4); border-radius: 14px; padding: 10px 30px;
+    font-size: clamp(24px, 3.5vw, 44px); font-weight: 800; margin-bottom: 12px; }
+  .alist { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .achip { padding: 8px 14px; border-radius: 30px; font-size: 18px; background: #5a3a3a; user-select: none; }
+  .achip.ok { background: var(--a4); }
+  .achip.click { cursor: pointer; }
+  .achip.click:hover { outline: 2px solid #fff; }
+  .achip small { opacity: .8; margin-left: 6px; }
+  #controls { display: flex; gap: 10px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+  #controls .btn { font-size: 18px; padding: 12px 22px; }
+
+  /* ---------- Fullscreen screens ---------- */
+  .screen { position: fixed; inset: 0; background: radial-gradient(circle at 50% 30%, #4b1d6b, var(--bg));
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    padding: 20px; z-index: 5; overflow: auto; }
+  .screen h2 { font-size: clamp(34px, 6vw, 72px); margin: 0 0 10px; }
+  .screen p { font-size: clamp(18px, 2.4vw, 26px); color: var(--muted); margin: 0 0 24px; }
+  .screen .kicker { font-size: clamp(18px, 2.2vw, 26px); color: var(--accent); font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+  .screen .rules { font-size: clamp(22px, 3vw, 36px); color: #fff; max-width: 1000px; white-space: pre-line; line-height: 1.35; margin: 10px 0 34px; }
+  .lobby { display: flex; gap: 40px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  #qr { background: #fff; padding: 14px; border-radius: 16px; line-height: 0; }
+  #qr svg { width: min(42vh, 360px); height: min(42vh, 360px); }
+  .lobbyInfo { text-align: left; max-width: 460px; }
+  .lobbyInfo .code { font-size: 64px; font-weight: 800; letter-spacing: 8px; }
+  .lobbyInfo .url { font-size: 15px; color: var(--muted); word-break: break-all; }
+  .names { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 22px 0; max-width: 900px; }
+  .chip { display: inline-block; padding: 8px 16px; border-radius: 30px; background: var(--panel2); font-size: 20px; }
+  .board { list-style: none; padding: 0; margin: 0 0 24px; font-size: clamp(20px, 2.8vw, 32px); min-width: min(700px, 92vw); }
+  .board li { background: rgba(255,255,255,.08); margin: 6px 0; padding: 8px 14px 8px 22px; border-radius: 12px;
+    display: flex; align-items: center; gap: 14px; }
+  .board li .nm { flex: 1; text-align: left; }
+  .board li .pt { font-weight: 800; min-width: 2.5em; text-align: right; }
+  .board li .adj { display: flex; gap: 4px; }
+  .board li .adj button { background: rgba(0,0,0,.3); width: 38px; height: 38px; font-size: 22px; padding: 0; }
+  .board li:first-child { background: #d89e00; color: #222; }
+  .board li:first-child .adj button { color: #222; background: rgba(255,255,255,.35); }
+
+  /* ---------- Phone ---------- */
+  #phone { min-height: 100%; display: flex; flex-direction: column; }
+  #phone .ptop { display: flex; justify-content: space-between; gap: 10px; padding: 10px 14px; background: rgba(0,0,0,.35); font-size: 15px; }
+  #pTimer { font-weight: 800; }
+  #phone .pbody { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 18px; text-align: center; gap: 14px; }
+  #phone h2 { margin: 0; font-size: 28px; }
+  #phone p { margin: 0; color: var(--muted); font-size: 18px; }
+  #phone input[type=text] { width: 100%; max-width: 360px; padding: 14px; border-radius: 12px; border: 0; font-size: 22px; text-align: center; }
+  #phone .big { font-size: 22px; padding: 14px 30px; }
+  #pAnswers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; flex: 1; padding: 10px; }
+  #pAnswers button { border-radius: 14px; font-size: 18px; font-weight: 700; padding: 12px; display: flex;
+    flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 110px; }
+  #pAnswers .shape { font-size: 44px; width: auto; }
+  .verdict { font-size: 64px; }
+  .pscore { font-size: 22px; }
+</style>
+</head>
+<body>
+
+<!-- ================= SETUP ================= -->
+<div id="setup" class="hidden">
+  <h1>Квиз · <span>«Я заберу твою семью»</span></h1>
+  <p class="sub">Вопросы идут на большом экране, друзья сканируют QR-код и отвечают с телефонов. Очки считаются сами. Перед каждым раундом показываются правила.</p>
+
+  <div class="bar" id="urlRow">
+    <div style="flex:1; min-width:260px">
+      <label class="hint" for="publicUrl">Адрес этой игры в интернете (для QR-кода):</label>
+      <input type="url" id="publicUrl" class="field" placeholder="https://…">
+    </div>
+  </div>
+
+  <div id="roundsEl"></div>
+
+  <div class="bar">
+    <button class="btn" id="addRound">＋ Добавить раунд</button>
+    <button class="btn" id="exportBtn">💾 Сохранить вопросы в файл</button>
+    <button class="btn" id="importBtn">📥 Загрузить вопросы из файла</button>
+    <button class="btn" id="resetBtn">↺ Вернуть исходные вопросы</button>
+    <input type="file" id="importFile" accept=".json,application/json" class="hidden">
+    <span class="hint">Всё сохраняется в этом браузере само, вместе с фото и видео. Файл с вопросами нужен, чтобы перенести их на другой компьютер (фото и видео туда не входят).</span>
+  </div>
+
+  <div class="bar" style="justify-content:center; flex-direction:column">
+    <button class="btn primary" id="startBtn">▶ Открыть игру для друзей</button>
+    <div id="startWarn" class="warn"></div>
+    <a href="#" id="iAmPlayer" class="hint">Я игрок, хочу ввести код</a>
+  </div>
+</div>
+
+<!-- ================= LOBBY ================= -->
+<div id="lobby" class="screen hidden">
+  <h2>Подключайтесь!</h2>
+  <div class="lobby">
+    <div id="qr"></div>
+    <div class="lobbyInfo">
+      <p style="margin:0 0 6px">Наведите камеру телефона на QR-код или откройте ссылку и введите код:</p>
+      <div class="code" id="lobbyCode"></div>
+      <div class="url" id="lobbyUrl"></div>
+      <div class="net" id="netHost" style="margin-top:10px">Подключение…</div>
+    </div>
+  </div>
+  <div class="names" id="lobbyNames"></div>
+  <div style="display:flex; gap:10px">
+    <button class="btn" id="lobbyBack">← Назад</button>
+    <button class="btn primary" id="lobbyGo">▶ Начать игру</button>
+  </div>
+</div>
+
+<!-- ================= RULES ================= -->
+<div id="rulesScr" class="screen hidden">
+  <div class="kicker" id="rulesKicker">Раунд 1 из 5</div>
+  <h2 id="rulesTitle"></h2>
+  <div class="rules" id="rulesText"></div>
+  <button class="btn primary" id="rulesGo" style="font-size:24px; padding:16px 36px">Поехали! ▶</button>
+</div>
+
+<!-- ================= BOARD ================= -->
+<div id="boardScr" class="screen hidden">
+  <h2 id="boardTitle">Таблица лидеров</h2>
+  <p id="boardSub"></p>
+  <ol class="board" id="board"></ol>
+  <button class="btn primary" id="boardNext">Дальше →</button>
+</div>
+
+<!-- ================= HOST GAME ================= -->
+<div id="game" class="hidden">
+  <div id="topbar">
+    <div id="roundLabel"></div>
+    <div id="joinHint"></div>
+    <div>
+      <button class="btn small" id="fsBtn" title="Полный экран (F)">⛶</button>
+      <button class="btn small" id="exitBtn">✕ Выйти</button>
+    </div>
+  </div>
+  <div id="stage">
+    <video id="gvideo" playsinline class="hidden"></video>
+    <img id="gimg" class="hidden" alt="">
+    <div id="bigWrap" class="hidden" style="display:flex;flex-direction:column;align-items:center">
+      <div id="bigText"></div>
+      <div id="bigTimerSlot"></div>
+    </div>
+    <button class="btn primary hidden" id="playBtn">▶ Смотреть фрагмент</button>
+    <div id="freeze" class="hidden">⏸ СТОП-КАДР</div>
+    <div id="answeredBox" class="hidden"><b id="answeredN">0</b>ответов</div>
+    <div id="timer" class="hidden">20</div>
+  </div>
+  <div id="panel" class="hidden">
+    <div id="qtext"></div>
+    <div id="answers"></div>
+    <div id="reveal" class="hidden"></div>
+    <div id="controls"></div>
+  </div>
+</div>
+
+<!-- ================= PHONE ================= -->
+<div id="phone" class="hidden">
+  <div class="ptop"><span id="pName">Квиз</span><span id="pTimer"></span><span id="pNet" class="net">Подключение…</span></div>
+
+  <div class="pbody" id="pJoin">
+    <h2>Квиз</h2>
+    <p>«Я заберу твою семью»</p>
+    <input type="text" id="pCode" placeholder="Код игры" maxlength="6" autocapitalize="characters" class="hidden">
+    <input type="text" id="pNameIn" placeholder="Ваше имя" maxlength="20" autocomplete="nickname">
+    <button class="btn primary big" id="pJoinBtn">Играть!</button>
+    <div class="warn" id="pWarn"></div>
+  </div>
+
+  <div class="pbody hidden" id="pWait">
+    <div class="verdict" id="pWaitIcon">📺</div>
+    <h2 id="pWaitTitle">Вы в игре!</h2>
+    <p id="pWaitSub">Смотрите на большой экран</p>
+    <div class="pscore" id="pWaitScore"></div>
+  </div>
+
+  <div class="hidden" id="pQ" style="flex:1; display:flex; flex-direction:column">
+    <p style="text-align:center; padding:10px 14px 0; color:var(--muted)" id="pQTitle"></p>
+    <div id="pAnswers"></div>
+  </div>
+
+  <div class="pbody hidden" id="pInput">
+    <h2 id="pInTitle"></h2>
+    <p id="pInSub"></p>
+    <input type="text" id="pInField" maxlength="40" autocomplete="off">
+    <button class="btn primary big" id="pInSend">Отправить</button>
+  </div>
+
+  <div class="pbody hidden" id="pRes">
+    <div class="verdict" id="pVerdict"></div>
+    <h2 id="pResTitle"></h2>
+    <p id="pResSub"></p>
+    <div class="pscore" id="pResScore"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const SHAPES = ["▲", "◆", "●", "■"];
+  const STORE = "zts-quiz-v5";
+  const GAME_STORE = "zts-quiz-game-v5";
+  const params = new URLSearchParams(location.search);
+  const BROKERS = params.get("broker") ? [params.get("broker")]
+    : ["wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt"];
+  const NS = "zts-quiz-v3/";
+  const rid = (n, abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789") =>
+    Array.from(crypto.getRandomValues(new Uint32Array(n)), x => abc[x % abc.length]).join("");
+  const hashParams = () => new URLSearchParams(location.hash.slice(1));
+  const fmtTime = s => s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : String(s);
+  const pointsWord = n => { const a = Math.abs(n) % 100, b = a % 10;
+    return (a > 10 && a < 20) ? "баллов" : b === 1 ? "балл" : (b >= 2 && b <= 4) ? "балла" : "баллов"; };
+
+  function connect(brokerIdx, onConnect, netEl) {
+    if (typeof mqtt === "undefined") { netEl.textContent = "Нет интернета"; netEl.className = "net off"; return null; }
+    const url = BROKERS[Math.min(brokerIdx, BROKERS.length - 1)];
+    const c = mqtt.connect(url, { clientId: "zts_" + rid(12), clean: true, reconnectPeriod: 2000, connectTimeout: 8000 });
+    c.on("connect", () => { netEl.textContent = "● онлайн"; netEl.className = "net on"; onConnect(c); });
+    c.on("offline", () => { netEl.textContent = "● нет связи…"; netEl.className = "net off"; });
+    c.on("error", () => { netEl.textContent = "● ошибка связи"; netEl.className = "net off"; });
+    return c;
+  }
+
+  if (hashParams().get("join") !== null) startPhone(); else startHost();
+
+  // =====================================================================
+  //                               PHONE
+  // =====================================================================
+  function startPhone() {
+    $("#phone").classList.remove("hidden");
+    const hp = hashParams();
+    let code = (hp.get("join") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const brokerIdx = Math.max(0, parseInt(hp.get("b") || "0", 10) || 0);
+    if (!code) $("#pCode").classList.remove("hidden");
+
+    const meKey = "zts-me";
+    let me = {}; try { me = JSON.parse(localStorage.getItem(meKey)) || {}; } catch {}
+    if (!me.id) me.id = rid(10);
+    if (me.name) $("#pNameIn").value = me.name;
+    let client = null, joined = false, lastState = null;
+    const answered = {};   // qid -> true
+    let deadline = 0, deadlineQid = "", tickId = 0;
+
+    const show = id => ["#pJoin", "#pWait", "#pQ", "#pInput", "#pRes"].forEach(s => $(s).classList.toggle("hidden", s !== id));
+    const base = () => NS + code + "/";
+    const send = obj => client && client.publish(base() + "p", JSON.stringify(Object.assign({ id: me.id }, obj)), { qos: 1 });
+
+    $("#pJoinBtn").onclick = () => {
+      const name = $("#pNameIn").value.trim().slice(0, 20);
+      if (!code) code = $("#pCode").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!code) { $("#pWarn").textContent = "Введите код с большого экрана"; return; }
+      if (!name) { $("#pWarn").textContent = "Введите имя"; return; }
+      me.name = name; me.code = code; localStorage.setItem(meKey, JSON.stringify(me));
+      $("#pName").textContent = name; $("#pWarn").textContent = ""; $("#pJoinBtn").disabled = true;
+      if (client) { send({ t: "join", name: me.name }); return; }
+      client = connect(brokerIdx, c => { c.subscribe(base() + "state", { qos: 1 }); send({ t: "join", name: me.name }); }, $("#pNet"));
+      if (!client) { $("#pJoinBtn").disabled = false; return; }
+      client.on("message", (topic, payload) => {
+        let s; try { s = JSON.parse(payload.toString()); } catch { return; }
+        lastState = s; render(s);
+      });
+      setTimeout(() => { if (!joined) { $("#pJoinBtn").disabled = false;
+        $("#pWarn").textContent = "Игра не отвечает. Проверьте код и что ведущий открыл игру."; } }, 12000);
+    };
+    if (me.name && code && me.code === code) setTimeout(() => $("#pJoinBtn").click(), 50);
+
+    function myScore(s) {
+      const p = (s.scores || {})[me.id];
+      return p ? `${p.total} ${pointsWord(p.total)} · место ${p.rank} из ${s.playerCount}` : "";
+    }
+    function setDeadline(s) {
+      if (s.qid !== deadlineQid) { deadlineQid = s.qid; deadline = s.endsIn ? Date.now() + s.endsIn : 0; }
+      if (s.paused) deadline = 0;
+      else if (s.endsIn && !deadline) deadline = Date.now() + s.endsIn;
+      clearInterval(tickId);
+      const draw = () => { $("#pTimer").textContent = deadline ? "⏱ " + fmtTime(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))) : ""; };
+      draw(); if (deadline) tickId = setInterval(draw, 500);
+    }
+    function wait(icon, title, sub, score) {
+      show("#pWait"); $("#pWaitIcon").textContent = icon; $("#pWaitTitle").textContent = title;
+      $("#pWaitSub").textContent = sub; $("#pWaitScore").textContent = score || "";
+    }
+
+    function render(s) {
+      if (!(s.ids && s.ids.includes(me.id))) {
+        if (me.name && $("#pJoinBtn").disabled) send({ t: "join", name: me.name });
+        if (s.phase === "closed") { show("#pJoin"); $("#pJoinBtn").disabled = false; $("#pWarn").textContent = "Игра закончилась."; }
+        return;
+      }
+      joined = true;
+      $("#pName").textContent = me.name;
+      if (s.phase !== "question") { clearInterval(tickId); $("#pTimer").textContent = ""; }
+      const head = s.roundTitle ? `Раунд ${s.roundNo}: ${s.roundTitle}` : "";
+      switch (s.phase) {
+        case "lobby": return wait("📺", "Вы в игре!", "Ждём начала. Смотрите на большой экран");
+        case "rules": return wait("📜", `Раунд ${s.roundNo}: ${s.roundTitle}`, "Слушаем правила на большом экране", myScore(s));
+        case "watch": return wait("🎬", `Вопрос ${s.qNo} из ${s.qCount}`, "Смотрите фрагмент внимательно…", myScore(s));
+        case "board": return wait("📊", "Таблица лидеров", "Смотрите на большой экран", myScore(s));
+        case "question": {
+          setDeadline(s);
+          if (s.qtype === "creative") return wait("✍️", s.text || "Креативное задание", "Пишите свою версию! Время на большом экране и вверху", myScore(s));
+          if (answered[s.qid]) return wait("✅", "Ответ принят!", "Ждём остальных…");
+          if (s.qtype === "mc") {
+            show("#pQ");
+            $("#pQTitle").textContent = `${head} · вопрос ${s.qNo}/${s.qCount}` + (s.text ? "\n" + s.text : "");
+            const box = $("#pAnswers"); box.innerHTML = "";
+            s.texts.forEach((txt, pos) => {
+              const b = document.createElement("button");
+              b.className = "c" + pos;
+              b.innerHTML = `<span class="shape">${SHAPES[pos]}</span><span></span>`;
+              b.lastChild.textContent = txt;
+              b.onclick = () => { answered[s.qid] = true; send({ t: "ans", qid: s.qid, pos });
+                if (navigator.vibrate) navigator.vibrate(40); render(lastState); };
+              box.appendChild(b);
+            });
+          } else {
+            const fresh = $("#pInput").dataset.qid !== s.qid;
+            show("#pInput");
+            if (fresh) {
+              $("#pInput").dataset.qid = s.qid;
+              $("#pInTitle").textContent = `Вопрос ${s.qNo} из ${s.qCount}`;
+              $("#pInSub").textContent = s.text || (s.qtype === "number" ? "Введите число" : "Впишите ответ");
+              const f = $("#pInField");
+              f.value = ""; f.placeholder = s.fmt === "time" ? "чч:мм:сс" : s.qtype === "number" ? "Число" : "Ваш ответ";
+              f.inputMode = s.fmt === "time" ? "text" : s.qtype === "number" ? "decimal" : "text";
+              setTimeout(() => f.focus(), 100);
+            }
+            $("#pInSend").onclick = () => {
+              const v = $("#pInField").value.trim();
+              if (!v) return;
+              if (s.qtype === "number" && s.fmt !== "time" && !isFinite(parseFloat(v.replace(",", ".").replace(/\s/g, "")))) {
+                $("#pInSub").textContent = "Нужно число, например 12"; return; }
+              if (s.fmt === "time" && !/^\d{1,3}(:\d{1,2}){1,2}$/.test(v.replace(/\s/g, ""))) {
+                $("#pInSub").textContent = "Время в формате чч:мм:сс, например 01:20:00"; return; }
+              answered[s.qid] = true; send({ t: "ans", qid: s.qid, val: v.slice(0, 40) }); render(lastState);
+            };
+            $("#pInField").onkeydown = e => { if (e.key === "Enter") $("#pInSend").click(); };
+          }
+          return;
+        }
+        case "reveal": {
+          show("#pRes");
+          const r = (s.res || {})[me.id];
+          if (s.qtype === "creative") { $("#pVerdict").textContent = "⏰"; $("#pResTitle").textContent = "Время вышло!";
+            $("#pResSub").textContent = "Зачитываем версии"; }
+          else if (!r) { $("#pVerdict").textContent = "⏰"; $("#pResTitle").textContent = "Без ответа"; $("#pResSub").textContent = "Правильно: " + s.right; }
+          else if (r.pts > 0) { $("#pVerdict").textContent = "🎉"; $("#pResTitle").textContent = `+${r.pts} ${pointsWord(r.pts)}!`;
+            $("#pResSub").textContent = r.exact === false ? `Точно никто не угадал, но вы ближе всех! Правильно: ${s.right}` : ""; }
+          else { $("#pVerdict").textContent = "😬"; $("#pResTitle").textContent = "Мимо!"; $("#pResSub").textContent = "Правильно: " + s.right; }
+          $("#pResScore").textContent = myScore(s);
+          return;
+        }
+        case "end": {
+          show("#pRes");
+          const p = (s.scores || {})[me.id]; const place = p ? p.rank : "?";
+          $("#pVerdict").textContent = place === 1 ? "🏆" : place === 2 ? "🥈" : place === 3 ? "🥉" : "👏";
+          $("#pResTitle").textContent = `Ваше место: ${place}`;
+          $("#pResSub").textContent = "Игра окончена! Спасибо!";
+          $("#pResScore").textContent = p ? `${p.total} ${pointsWord(p.total)}` : "";
+          return;
+        }
+      }
+    }
+  }
+
+  // =====================================================================
+  //                               HOST
+  // =====================================================================
+  function startHost() {
+    $("#setup").classList.remove("hidden");
+
+    // ---------- media storage (IndexedDB) ----------
+    const dbP = new Promise((res, rej) => {
+      const r = indexedDB.open("zts-quiz-media", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("files");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    const idb = async (mode, fn) => { const db = await dbP; return new Promise((res, rej) => {
+      const tx = db.transaction("files", mode); const req = fn(tx.objectStore("files"));
+      tx.oncomplete = () => res(req && req.result); tx.onerror = () => rej(tx.error); }); };
+    const media = {};  // qid -> {url, video:boolean, name}  (uploaded in this browser)
+    const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv)$/i;
+    const getMedia = q => media[q.id] || (q.src ? { url: q.src, video: VIDEO_EXT.test(q.src), name: q.src.split("/").pop(), bundled: true } : null);
+    async function putMedia(q, file) {
+      await idb("readwrite", s => s.put(file, q.id));
+      if (media[q.id]) URL.revokeObjectURL(media[q.id].url);
+      media[q.id] = { url: URL.createObjectURL(file), video: file.type.startsWith("video"), name: file.name };
+      q.media = file.name; save();
+    }
+    async function delMedia(q) {
+      await idb("readwrite", s => s.delete(q.id));
+      if (media[q.id]) URL.revokeObjectURL(media[q.id].url);
+      delete media[q.id]; q.media = ""; q.src = ""; save();
+    }
+    async function loadMedia() {
+      for (const r of state.rounds) for (const q of r.questions) {
+        if (!q.media || media[q.id]) continue;
+        try { const f = await idb("readonly", s => s.get(q.id));
+          if (f) media[q.id] = { url: URL.createObjectURL(f), video: (f.type || "").startsWith("video"), name: q.media };
+        } catch {}
+      }
+    }
+
+    // ---------- content ----------
+    const TYPES = {
+      mc: "4 варианта ответа",
+      text: "Вписать ответ (фото)",
+      number: "Ответ числом",
+      creative: "Креатив с таймером"
+    };
+    const nq = (o = {}) => Object.assign({ id: rid(8), text: "", options: ["", "", "", ""], correct: 0,
+      accept: "", accept2: "", answer: "", stop: "", media: "", src: "", note: "", warning: "" }, o);
+    const mcq = (text, opts, c) => nq({ text, options: opts, correct: c - 1 });
+    function defaultState() {
+      const photo = (n, accept, accept2 = "", note = "") => nq({ text: "Кто это?", src: `media/personazhi/${String(n).padStart(2, "0")}.jpg`, accept, accept2, note });
+      const num = (text, answer, note = "") => nq({ text, answer, note });
+      // video question: correct answer placed at position `at` (1-4), wrong ones fill the rest in order
+      const vid = (n, stop, right, wrong, at) => { const o = [...wrong]; o.splice(at - 1, 0, right);
+        return nq({ media: `${String(n).padStart(2, "0")}.mp4`, stop: String(stop), options: o, correct: at - 1 }); };
+      return { publicUrl: "", rounds: [
+        { id: rid(6), type: "mc", title: "Общий (разминка)", time: 15,
+          rules: "Классика Kahoot: вопрос на экране, 4 варианта на телефоне.\nНа ответ 15 секунд.\nСкорость не важна: за каждый правильный ответ 1 балл.",
+          questions: [
+            mcq("Сколько серий в сериале?", ["11", "15", "16", "17"], 3),
+            mcq("Первая сцена в сериале", ["Лена пьяная идёт под дождём", "Диалог в аптеке", "Фраза «Лена во всём виновата»", "День рождения Ксюши"], 1),
+            mcq("Кем работала Елена в начале сериала?", ["Домохозяйка", "Аптекарь", "Заведующая отделом рецептурных препаратов", "Старший фармацевт"], 3),
+            mcq("Как называлась фирма Михаила?", ["Фирма Агапова", "Агаповстрой", "Агапов и его кент Шоха", "Будинвест"], 1),
+            mcq("Сколько денег заняла Рита у бандита?", ["10 000 долларов", "В сериале не указано", "20 000 долларов", "50 000 долларов"], 2),
+            mcq("Где и сколько был Алексей до начала сюжета?", ["Швеция, 3 года", "США, 4 года", "Англия, 4 года", "СВО, 5 лет"], 3),
+            mcq("Как звали мужа Риты, которого она убила?", ["Борис", "Александр", "Михаил", "В сериале не указано"], 4),
+            mcq("Как назывался проект, за который боролись Михаил и Егор?", ["Афины", "Аманины", "Аэроэкострой", "Блядина"], 1),
+            mcq("Какой первый пункт договора сотрудничества Елены и Михаила?", ["Запрет на алкоголь", "Прописаны обязанности", "Минимум 2 секса с начальником", "Запрет на звонки близким"], 1),
+            mcq("Код основной банковской карты Елены", ["1538", "3467", "1012", "4500"], 2),
+            mcq("Какое прозвище у Алексея Агапова в универе?", ["Алекс", "Лох", "Принц", "Тиран"], 3),
+            mcq("Кем была мать Алексея?", ["Домохозяйкой", "Шлюхой", "Искусствоведом", "Натурщицей"], 3),
+            mcq("Сколько комнат было в квартире у семьи?", ["4", "5", "6", "Никто не знает"], 4)
+          ] },
+        { id: rid(6), type: "text", title: "Персонажи", time: 20,
+          rules: "На экране фото персонажа.\nВпишите на телефоне его имя, у вас 20 секунд.\nПравильное имя: 1 балл.\nПоследнее фото бонусное!",
+          questions: [
+            photo(1, "Николай, Коля, Колян"),
+            photo(2, "Алёнушка, Аленушка, Алёна, Алена, Альонушка"),
+            photo(3, "Валера, Валерий"),
+            photo(4, "Зинаида Петровна, Зинаида, Зина"),
+            photo(5, "Нюра"),
+            photo(6, "Дарина"),
+            photo(7, "Кирилл, Кирил, Киря"),
+            photo(8, "Катя, Катерина, Екатерина"),
+            photo(9, "Анна Николаевна"),
+            photo(10, "Жора, Георгий"),
+            photo(11, "Сима, Серафима"),
+            photo(12, "Светлана, Света"),
+            Object.assign(photo(13, "Юля, Юлия", "Даша Гаманай, Дарья Гаманай, Гаманай",
+              "Бонус: «Юля» = 1 балл, «Юля Даша Гаманай» или «Даша Гаманай» = 2 балла"), { text: "Бонусный вопрос: кто это?" })
+          ] },
+        { id: rid(6), type: "number", title: "Интересные факты", time: 20,
+          rules: "Ответ на каждый вопрос — число (или время).\nНа ответ 20 секунд.\nТочный ответ: 2 балла.\nЕсли точно не угадал никто, 1 балл получает тот, кто ближе всех.",
+          questions: [
+            num("Сколько лет исполняется Ксюше на празднике в самом начале сериала?", "20"),
+            num("Какое экранное время всех серий? (чч:мм:сс)", "12:45:06"),
+            num("Сколько раз в сериале звучит, что Лена в чём-то виновата?", "30"),
+            num("На какой минуте сериала мы узнаём о смерти Стёпы? (чч:мм:сс)", "00:33:25"),
+            num("О скольких смертях мы узнаём из сериала?", "4", "Маша, Стёпа, Коля, муж Риты"),
+            num("Сколько денег осталось в заначке у Елены после того, как до неё добрался Николай?", "0"),
+            num("Сколько гостевых комнат в доме у Михаила?", "5"),
+            num("Сколько лет сидела в тюрьме Рита?", "10"),
+            num("Сколько всего персонажей задействовано в сериале?", "30"),
+            num("Сколько обслуживающего персонала в доме Агаповых?", "4"),
+            num("Сколько монографий написал профессор Баранов?", "4"),
+            num("Сколько лет не общались Михаил и Егор?", "2")
+          ] },
+        { id: rid(6), type: "mc", title: "Что было дальше", time: 15,
+          rules: "Смотрим фрагмент из сериала.\nНа стоп-кадре выбираем на телефоне, как продолжится фраза.\nКогда все ответят, смотрим, что было на самом деле!\n15 секунд, 1 балл за правильный ответ.",
+          questions: [
+            vid(1, 28, "Это артрит", ["Это пиздец", "Это остеоартроз", "Это неврологические проблемы"], 3),
+            vid(2, 8, "Ну как это, как это по-русски… адаптироваться", ["Ну как это… адаптироваться", "Ну как это, как это по-нашему… привыкнуть", "Ну как это, как это по-русски… привыкнуть"], 1),
+            vid(3, 5, "Т-т-т-т", ["Ну я ж матч смотрю", "Лена, ну не мешай", "Отошла, кобыла"], 4),
+            vid(4, 11, "Это ты виновата, что Стёпки больше нет", ["Это ты виновата, что Стёпка умер", "Это ты виновата, что мне не даёт Моцарт", "Это ты виновата, что у нас больше нет семьи"], 2),
+            Object.assign(vid(5, 37, "В постели как бревно", ["На тебя уже ни один мужик не позарится", "Не даёшь мне, а я здоровый мужчина, и у меня есть потребности", "Была бы как Ритка, яркая, нескучная, я бы тебе не изменил"], 2),
+              { warning: "⚠️ Данное видео содержит сцены сексуального характера" }),
+            vid(6, 43, "Тётя Рита — наша гостья", ["Тётя Рита с отсидкой, я её боюсь", "А кто я тёте Рите? Муж? Батя? Кто?", "У тёти Риты другие обязанности"], 4),
+            vid(7, 20, "Оказывается, ты такая же проститутка, как твоя мать", ["Оказывается, ты такая же шалава, как твоя мать", "Оказывается, ты такая же вертихвостка, как твоя мать", "Оказывается, ты такая же проститутка, как твоя тётка"], 1),
+            vid(8, 41, "БИНГО!!", ["ДА!!!", "Только дошло?", "Наконец-то дошло"], 3),
+            vid(9, 24, "Я же всего лишь никчёмный бабец не первой свежести", ["Я же всего лишь бабец не первой свежести", "Я же всего лишь бревно в постели", "Я же всего лишь никчёмная дура не первой свежести"], 4),
+            vid(10, 38, "Вот эту", ["Я люблю тебя", "Такую", "Вот такую"], 2),
+            vid(11, 42, "Рита бы не отстала по учёбе и не связалась бы с дурной компанией", ["Рита бы не бросила школу", "Рита бы нормально закончила школу и не села в тюрьму", "Рита бы не пропустила полгода школы и не связалась с плохой компанией"], 3),
+            vid(12, 43, "Это не я тебя спас, это ты меня спасла", ["Это не я тебя спас, это тебя спас Напас", "Я нашёл любовь всей своей жизни", "Я влюбился в тебя с первого взгляда"], 1)
+          ] },
+        { id: rid(6), type: "creative", title: "Креативный", time: 120,
+          rules: "В чём ещё может быть виновата Лена?\nНапишите свою версию и объясните её.\nУ вас 2 минуты!",
+          questions: [nq({ text: "В чём ещё может быть виновата Лена? Напишите версию и объясните её!" })] }
+      ] };
+    }
+
+    let state = (() => { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } })() || defaultState();
+    const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} };
+
+    const isWeb = /^https?:$/.test(location.protocol) && !/^(localhost|127\.)/.test(location.hostname);
+    if (isWeb) $("#urlRow").classList.add("hidden");
+    const playerUrlBase = () => isWeb ? location.origin + location.pathname + location.search : (state.publicUrl || "").trim().split("#")[0];
+    $("#publicUrl").value = state.publicUrl || "";
+    $("#publicUrl").oninput = e => { state.publicUrl = e.target.value; save(); };
+    $("#iAmPlayer").onclick = e => { e.preventDefault(); location.hash = "join="; location.reload(); };
+
+    function qReady(r, q) {
+      const miss = [];
+      if (r.type === "mc") { if (q.media && !getMedia(q)) miss.push("видео " + q.media);
+        else if (!q.text.trim() && !getMedia(q)) miss.push("вопрос или видео");
+        if (q.options.some(o => !o.trim())) miss.push("4 варианта"); }
+      if (r.type === "text") { if (!q.text.trim() && !getMedia(q)) miss.push("фото или вопрос");
+        if (!q.accept.trim()) miss.push("правильный ответ"); }
+      if (r.type === "number") { if (!q.text.trim()) miss.push("вопрос");
+        if (!isFinite(parseNum(q.answer))) miss.push("ответ-число"); }
+      if (r.type === "creative" && !q.text.trim()) miss.push("задание");
+      return miss;
+    }
+    const parseNum = v => {
+      const t = String(v ?? "").trim().replace(/\s/g, "");
+      if (/^\d+([:.,]\d{1,2}){1,2}$/.test(t) && t.includes(":")) {
+        return t.split(":").reduce((acc, x) => acc * 60 + parseFloat(x.replace(",", ".")), 0);
+      }
+      return parseFloat(t.replace(",", "."));
+    };
+    const isTimeQ = q => String(q.answer || "").includes(":");
+
+    // ---------- setup UI ----------
+    const openRounds = new Set();
+    function renderSetup() {
+      const box = $("#roundsEl"); box.innerHTML = "";
+      state.rounds.forEach((r, ri) => box.appendChild(roundEl(r, ri)));
+    }
+    function roundStatus(r) {
+      const ready = r.questions.filter(q => !qReady(r, q).length).length;
+      return { ready, total: r.questions.length };
+    }
+    function roundEl(r, ri) {
+      const d = document.createElement("details"); d.className = "rnd";
+      if (openRounds.has(r.id)) d.open = true;
+      d.ontoggle = () => d.open ? openRounds.add(r.id) : openRounds.delete(r.id);
+      const sm = document.createElement("summary");
+      sm.innerHTML = `<span></span><span class="rs"></span>`;
+      sm.firstChild.textContent = `Раунд ${ri + 1}. ${r.title || "Без названия"}`;
+      const st = () => { const s = roundStatus(r); sm.lastChild.textContent = `готово ${s.ready} из ${s.total}`;
+        sm.lastChild.className = "rs " + (s.ready === s.total && s.total ? "okmark" : "hint"); };
+      st();
+      d.appendChild(sm);
+      const body = document.createElement("div"); body.className = "rbody"; d.appendChild(body);
+      body.innerHTML = `
+        <div class="rhead">
+          <div><label>Название раунда</label><input class="field rt" type="text"></div>
+          <div><label>Тип вопросов</label><select class="field ty">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
+          <div><label>Секунд на ответ</label><input class="field tm" type="number" min="5" max="900"></div>
+        </div>
+        <label class="hint" style="display:block;margin:8px 0 3px">Правила (показываются перед раундом)</label>
+        <textarea class="field rr" rows="3"></textarea>
+        <div class="rtools">
+          <button class="btn small addq">＋ Вопрос</button>
+          <button class="btn small bulk">📂 Загрузить фото/видео для всех вопросов</button>
+          <input type="file" class="hidden bulkf" accept="image/*,video/*" multiple>
+          <button class="btn small up">↑ Раунд выше</button>
+          <button class="btn small down">↓ Раунд ниже</button>
+          <button class="btn small delr">🗑 Удалить раунд</button>
+        </div>
+        <div class="hint bulkhint">Файлы раскладываются по вопросам по порядку имён (01, 02, …).</div>
+        <div class="qs"></div>`;
+      const rt = body.querySelector(".rt"), ty = body.querySelector(".ty"), tm = body.querySelector(".tm"), rr = body.querySelector(".rr");
+      rt.value = r.title; ty.value = r.type; tm.value = r.time; rr.value = r.rules;
+      rt.oninput = () => { r.title = rt.value; sm.firstChild.textContent = `Раунд ${ri + 1}. ${r.title || "Без названия"}`; save(); };
+      ty.onchange = () => { r.type = ty.value; save(); renderSetup(); };
+      tm.oninput = () => { r.time = Math.min(900, Math.max(5, +tm.value || 20)); save(); };
+      rr.oninput = () => { r.rules = rr.value; save(); };
+      body.querySelector(".addq").onclick = () => { r.questions.push(nq()); save(); renderSetup(); };
+      body.querySelector(".bulk").onclick = () => body.querySelector(".bulkf").click();
+      body.querySelector(".bulkf").onchange = async e => {
+        const files = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, "ru", { numeric: true }));
+        const rest = [];
+        for (const f of files) {
+          const q = r.questions.find(q => q.media && q.media.toLowerCase() === f.name.toLowerCase());
+          if (q) await putMedia(q, f); else rest.push(f);
+        }
+        let i = 0;
+        for (const f of rest) {
+          while (i < r.questions.length && getMedia(r.questions[i])) i++;
+          if (i >= r.questions.length) r.questions.push(nq(r.type === "text" ? { text: "Кто это?" } : {}));
+          await putMedia(r.questions[i], f); i++;
+        }
+        save(); renderSetup();
+      };
+      body.querySelector(".up").onclick = () => { if (ri > 0) { state.rounds.splice(ri - 1, 0, state.rounds.splice(ri, 1)[0]); save(); renderSetup(); } };
+      body.querySelector(".down").onclick = () => { if (ri < state.rounds.length - 1) { state.rounds.splice(ri + 1, 0, state.rounds.splice(ri, 1)[0]); save(); renderSetup(); } };
+      body.querySelector(".delr").onclick = () => { if (confirm(`Удалить раунд «${r.title}» со всеми вопросами?`)) {
+        r.questions.forEach(q => q.media && delMedia(q)); state.rounds.splice(ri, 1); save(); renderSetup(); } };
+      if (r.type === "creative") { body.querySelector(".bulk").classList.add("hidden"); body.querySelector(".bulkhint").classList.add("hidden"); }
+      const qs = body.querySelector(".qs");
+      r.questions.forEach((q, qi) => qs.appendChild(qEl(r, q, qi, st)));
+      return d;
+    }
+
+    function qEl(r, q, qi, roundSt) {
+      const el = document.createElement("div");
+      el.className = "q" + (r.type === "creative" ? " nomedia" : "");
+      const m = getMedia(q);
+      const mediaHtml = r.type === "creative" ? "" : `
+        <div class="media">
+          <div class="mbox"></div>
+          <div class="row">
+            <button class="btn small pick">${r.type === "text" ? "🖼 Фото" : "🎬 Фото/видео"}</button>
+            <input type="file" class="hidden one" accept="image/*,video/*">
+            <button class="btn small rm hidden">✕</button>
+          </div>
+          <div class="vstop hidden">
+            <label>Стоп-кадр на секунде (пусто = в конце)</label>
+            <div class="row" style="margin:0"><input class="field stop" type="number" step="0.1" min="0" style="flex:1">
+            <button class="btn small setStop" title="Поставьте видео на паузу в нужном месте и нажмите">⏸ здесь</button></div>
+          </div>
+        </div>`;
+      let fields = "";
+      if (r.type === "mc") fields = `
+        <label>Вопрос ${"(для видео можно начало фразы)"}</label><input class="field qt" type="text" maxlength="160">
+        <label>Варианты — кружком отметьте правильный</label>
+        <div class="opts">${[0,1,2,3].map(k => `<div class="opt c${k}"><input type="radio" name="c${q.id}" value="${k}">
+          <input type="text" class="field o" data-k="${k}" maxlength="80" placeholder="Вариант ${k + 1}"></div>`).join("")}</div>`;
+      if (r.type === "mc") fields += `
+        <label>Предупреждение перед видео (необязательно)</label><input class="field wr" type="text" maxlength="120">`;
+      if (r.type === "text") fields = `
+        <label>Вопрос</label><input class="field qt" type="text" maxlength="160">
+        <label>Правильный ответ и что ещё засчитывать, через запятую (первое показывается как ответ)</label>
+        <input class="field ac" type="text" placeholder="Михаил, Миша, Агапов">
+        <label>Ответы на 2 балла, через запятую (необязательно)</label>
+        <input class="field ac2" type="text">`;
+      if (r.type === "number") fields = `
+        <label>Вопрос</label><input class="field qt" type="text" maxlength="200">
+        <label>Правильный ответ: число или время в формате чч:мм:сс</label><input class="field an" type="text" style="max-width:200px">`;
+      if (r.type === "creative") fields = `
+        <label>Задание (на экране крупно)</label><input class="field qt" type="text" maxlength="200">`;
+      el.innerHTML = `${mediaHtml}<div>
+        <div class="qn"><span>Вопрос ${qi + 1}</span><span><span class="st"></span>
+          <button class="btn small qup" title="Выше">↑</button><button class="btn small qdel" title="Удалить вопрос">🗑</button></span></div>
+        ${fields}
+        ${r.type === "creative" ? "" : `<label>Пояснение для ведущего (покажется после ответа, необязательно)</label><input class="field nt" type="text" maxlength="300">`}</div>`;
+      const stEl = el.querySelector(".st");
+      const refresh = () => { const miss = qReady(r, q);
+        stEl.className = miss.length ? "warn" : "okmark"; stEl.style.marginRight = "8px";
+        stEl.textContent = miss.length ? "нужно: " + miss.join(", ") : "✔ готов"; roundSt(); };
+      refresh();
+      const qt = el.querySelector(".qt"); if (qt) { qt.value = q.text; qt.oninput = () => { q.text = qt.value; save(); refresh(); }; }
+      el.querySelectorAll(".o").forEach(inp => { inp.value = q.options[+inp.dataset.k];
+        inp.oninput = () => { q.options[+inp.dataset.k] = inp.value; save(); refresh(); }; });
+      el.querySelectorAll("input[type=radio]").forEach(rb => { rb.checked = +rb.value === q.correct; rb.onchange = () => { q.correct = +rb.value; save(); }; });
+      const ac = el.querySelector(".ac"); if (ac) { ac.value = q.accept; ac.oninput = () => { q.accept = ac.value; save(); refresh(); }; }
+      const ac2 = el.querySelector(".ac2"); if (ac2) { ac2.value = q.accept2; ac2.oninput = () => { q.accept2 = ac2.value; save(); }; }
+      const wr = el.querySelector(".wr"); if (wr) { wr.value = q.warning; wr.oninput = () => { q.warning = wr.value; save(); }; }
+      const nt = el.querySelector(".nt"); if (nt) { nt.value = q.note; nt.oninput = () => { q.note = nt.value; save(); }; }
+      const an = el.querySelector(".an"); if (an) { an.value = q.answer; an.oninput = () => { q.answer = an.value; save(); refresh(); }; }
+      el.querySelector(".qdel").onclick = () => {
+        const empty = !q.text && !q.media && q.options.every(o => !o) && !q.accept && !q.answer;
+        if (!empty && !confirm(`Удалить вопрос ${qi + 1}?`)) return;
+        if (q.media) delMedia(q); r.questions.splice(qi, 1); save(); renderSetup(); };
+      el.querySelector(".qup").onclick = () => { if (qi > 0) { r.questions.splice(qi - 1, 0, r.questions.splice(qi, 1)[0]); save(); renderSetup(); } };
+      if (r.type !== "creative") {
+        const mbox = el.querySelector(".mbox");
+        const drawMedia = () => {
+          const m = getMedia(q); mbox.innerHTML = "";
+          if (!m) { mbox.innerHTML = `<div class="ph"></div>`;
+            mbox.firstChild.textContent = q.media ? `Файл «${q.media}» не найден, выберите снова` : "Нет фото/видео"; }
+          else { const t = document.createElement(m.video ? "video" : "img"); t.src = m.url; if (m.video) { t.controls = true; t.preload = "metadata"; } mbox.appendChild(t); }
+          el.querySelector(".rm").classList.toggle("hidden", !m);
+          el.querySelector(".vstop").classList.toggle("hidden", !(m && m.video));
+        };
+        drawMedia();
+        el.querySelector(".pick").onclick = () => el.querySelector(".one").click();
+        el.querySelector(".one").onchange = async e => { const f = e.target.files[0]; if (!f) return; await putMedia(q, f); drawMedia(); refresh(); };
+        el.querySelector(".rm").onclick = async () => { await delMedia(q); drawMedia(); refresh(); };
+        const stop = el.querySelector(".stop"); stop.value = q.stop; stop.oninput = () => { q.stop = stop.value; save(); };
+        el.querySelector(".setStop").onclick = () => { const v = mbox.querySelector("video"); if (!v) return;
+          q.stop = (Math.round(v.currentTime * 10) / 10).toString(); stop.value = q.stop; save(); };
+      }
+      return el;
+    }
+
+    $("#addRound").onclick = () => { const r = { id: rid(6), type: "mc", title: "Новый раунд", time: 20, rules: "", questions: [nq()] };
+      state.rounds.push(r); openRounds.add(r.id); save(); renderSetup(); };
+    $("#exportBtn").onclick = () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "kviz-voprosy.json"; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+    $("#importBtn").onclick = () => $("#importFile").click();
+    $("#resetBtn").onclick = () => { if (!confirm("Вернуть исходные вопросы? Ваши правки в этом браузере пропадут.")) return;
+      state = Object.assign(defaultState(), { publicUrl: state.publicUrl }); save(); renderSetup(); };
+    $("#importFile").onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const s = JSON.parse(await f.text());
+        if (!Array.isArray(s.rounds)) throw 0;
+        s.rounds.forEach(r => { r.id = r.id || rid(6); r.questions = (r.questions || []).map(q => nq(q)); });
+        state = Object.assign({ publicUrl: state.publicUrl }, s);
+        save(); await loadMedia(); renderSetup();
+      } catch { $("#startWarn").textContent = "Не получилось прочитать файл с вопросами."; }
+      e.target.value = "";
+    };
+
+    // =================== GAME ===================
+    const g = {
+      client: null, code: "", brokerIdx: 0, steps: [], pos: 0,
+      players: {}, order: [], qres: {}, adj: {},
+      phase: "", qid: "", answers: {}, qStart: 0, perm: [0, 1, 2, 3],
+      timerId: 0, raf: 0, left: 0, paused: false, stopAt: null, res: {}, right: ""
+    };
+    const gv = $("#gvideo");
+    const base = () => NS + g.code + "/";
+    const cur = () => g.steps[g.pos];
+
+    function totals() {
+      const t = {}; g.order.forEach(id => t[id] = g.adj[id] || 0);
+      Object.values(g.qres).forEach(m => Object.entries(m).forEach(([id, p]) => { if (id in t) t[id] += p; }));
+      return t;
+    }
+    function ranks() {
+      const t = totals(); const ids = [...g.order].sort((a, b) => t[b] - t[a]);
+      const out = {}; let prev = null, rank = 0;
+      ids.forEach((id, n) => { if (t[id] !== prev) { rank = n + 1; prev = t[id]; } out[id] = { total: t[id], rank }; });
+      return { out, ids, t };
+    }
+    function saveGame() {
+      try { localStorage.setItem(GAME_STORE, JSON.stringify({ code: g.code, players: g.players, order: g.order,
+        qres: g.qres, adj: g.adj, pos: g.pos, sig: stepsSig(), at: Date.now() })); } catch {}
+    }
+    const stepsSig = () => g.steps.map(s => s.kind + (s.q ? s.q.id : s.r ? s.r.id : "")).join("|");
+
+    function publish() {
+      if (!g.client) return;
+      const st = cur() || {};
+      const s = { phase: g.phase, ids: g.order, playerCount: g.order.length, scores: ranks().out };
+      if (st.r) { s.roundNo = st.rNo; s.roundTitle = st.r.title; }
+      if (st.q) { s.qNo = st.qNo; s.qCount = st.qCount; s.qtype = st.r.type; }
+      if (g.phase === "question" || g.phase === "reveal") {
+        s.qid = g.qid; s.text = st.q.text.trim();
+        if (st.r.type === "mc") s.texts = g.perm.map(k => st.q.options[k]);
+        if (st.r.type === "number" && isTimeQ(st.q)) s.fmt = "time";
+        s.endsIn = g.paused ? 0 : g.left * 1000; s.paused = g.paused;
+      }
+      if (g.phase === "reveal") { s.res = g.res; s.right = g.right; }
+      g.client.publish(base() + "state", JSON.stringify(s), { qos: 1, retain: true });
+    }
+
+    function onPlayerMsg(m) {
+      if (!m || typeof m.id !== "string" || m.id.length > 20) return;
+      if (m.t === "join") {
+        const name = String(m.name || "").trim().slice(0, 20) || "Игрок";
+        if (!g.players[m.id]) { if (g.order.length >= 60) return; g.players[m.id] = { name }; g.order.push(m.id); }
+        else g.players[m.id].name = name;
+        renderNames(); saveGame(); publish();
+      } else if (m.t === "ans") {
+        const st = cur();
+        if (g.phase !== "question" || m.qid !== g.qid || !g.players[m.id] || g.answers[m.id] || !st.q) return;
+        if (st.r.type === "mc") { const pos = +m.pos; if (!(pos >= 0 && pos < 4)) return; g.answers[m.id] = { pos }; }
+        else if (st.r.type === "text" || st.r.type === "number") {
+          const val = String(m.val || "").trim().slice(0, 40); if (!val) return; g.answers[m.id] = { val };
+        } else return;
+        updateAnswered();
+        if (Object.keys(g.answers).length >= g.order.length && g.order.length) setTimeout(reveal, 700);
+      }
+    }
+    function renderNames() {
+      const box = $("#lobbyNames"); box.innerHTML = "";
+      if (!g.order.length) { const s = document.createElement("span"); s.className = "hint"; s.style.fontSize = "20px";
+        s.textContent = "Пока никого… Ждём игроков"; box.appendChild(s); }
+      g.order.forEach(id => { const c = document.createElement("span"); c.className = "chip"; c.textContent = g.players[id].name; box.appendChild(c); });
+      $("#lobbyGo").textContent = (g.pos > 0 ? "▶ Продолжить игру" : "▶ Начать игру") + ` (${g.order.length})`;
+    }
+
+    function buildSteps() {
+      const steps = []; let rNo = 0;
+      const rounds = state.rounds.map(r => ({ r, qs: r.questions.filter(q => !qReady(r, q).length) })).filter(x => x.qs.length);
+      rounds.forEach(({ r, qs }) => {
+        rNo++;
+        steps.push({ kind: "rules", r, rNo, rCount: rounds.length });
+        qs.forEach((q, i) => steps.push({ kind: "q", r, q, rNo, qNo: i + 1, qCount: qs.length }));
+        steps.push({ kind: "board", r, rNo, rCount: rounds.length });
+      });
+      steps[steps.length - 1].final = true;
+      return steps;
+    }
+
+    $("#startBtn").onclick = () => {
+      const steps = buildSteps();
+      if (steps.length < 2) { $("#startWarn").textContent = "Нет ни одного готового вопроса."; return; }
+      const urlBase = playerUrlBase();
+      if (!/^https:\/\//.test(urlBase)) { $("#startWarn").textContent = "Укажите адрес игры в интернете (https://…), чтобы телефоны могли подключиться."; return; }
+      const notReady = state.rounds.reduce((n, r) => n + r.questions.filter(q => qReady(r, q).length).length, 0);
+      if (notReady && !confirm(`Не заполнено вопросов: ${notReady}. Они будут пропущены. Продолжить?`)) return;
+      $("#startWarn").textContent = "";
+      g.steps = steps;
+      // Resume a game that was interrupted (e.g. page reload)?
+      let saved = null; try { saved = JSON.parse(localStorage.getItem(GAME_STORE)); } catch {}
+      if (!g.client) {
+        if (saved && saved.sig === stepsSig() && saved.pos > 0 && saved.pos < steps.length && Date.now() - saved.at < 12 * 3600e3 &&
+            confirm("Найдена незаконченная игра. Продолжить её с того же места, с теми же игроками и очками?")) {
+          Object.assign(g, { code: saved.code, players: saved.players, order: saved.order, qres: saved.qres, adj: saved.adj, pos: saved.pos });
+        } else Object.assign(g, { code: rid(5), players: {}, order: [], qres: {}, adj: {}, pos: 0 });
+      } else if (g.phase === "end" || g.phase === "") Object.assign(g, { players: {}, order: [], qres: {}, adj: {}, pos: 0 });
+      g.phase = "lobby";
+      const joinUrl = `${urlBase}#join=${g.code}` + (g.brokerIdx ? `&b=${g.brokerIdx}` : "");
+      $("#lobbyCode").textContent = g.code; $("#lobbyUrl").textContent = urlBase;
+      $("#joinHint").innerHTML = "Код: <b></b>"; $("#joinHint b").textContent = g.code;
+      try { const qr = qrcode(0, "M"); qr.addData(joinUrl); qr.make(); $("#qr").innerHTML = qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }
+      catch { $("#qr").textContent = joinUrl; }
+      renderNames();
+      $("#setup").classList.add("hidden"); $("#lobby").classList.remove("hidden");
+      if (!g.client) {
+        g.client = connect(g.brokerIdx, c => { c.subscribe(base() + "p", { qos: 1 }); publish(); }, $("#netHost"));
+        g.client && g.client.on("message", (t, p) => { try { onPlayerMsg(JSON.parse(p.toString())); } catch {} });
+      } else publish();
+    };
+    $("#lobbyBack").onclick = () => { $("#lobby").classList.add("hidden"); $("#setup").classList.remove("hidden"); };
+    $("#lobbyGo").onclick = () => {
+      if (!g.order.length && !confirm("Пока никто не подключился. Всё равно начать?")) return;
+      $("#lobby").classList.add("hidden"); runStep();
+    };
+
+    function hideAllScreens() {
+      ["#rulesScr", "#boardScr", "#game", "#lobby"].forEach(s => $(s).classList.add("hidden"));
+      ["#panel", "#freeze", "#timer", "#answeredBox", "#gvideo", "#gimg", "#bigWrap", "#playBtn", "#reveal"].forEach(s => $(s).classList.add("hidden"));
+      $("#timer").classList.remove("huge"); $("#stage").appendChild($("#timer"));
+      $("#bigWrap").style.cssText = "display:flex;flex-direction:column;align-items:center"; $("#playBtn").style.top = "";
+    }
+    function next() { g.pos++; saveGame(); runStep(); }
+
+    function runStep() {
+      stopLoops(); gv.pause();
+      const st = cur(); hideAllScreens();
+      if (!st) return;
+      if (st.kind === "rules") {
+        g.phase = "rules";
+        $("#rulesKicker").textContent = `Раунд ${st.rNo} из ${st.rCount}`;
+        $("#rulesTitle").textContent = st.r.title; $("#rulesText").textContent = st.r.rules;
+        $("#rulesScr").classList.remove("hidden"); publish(); return;
+      }
+      if (st.kind === "board") return showBoard(st);
+      // question
+      $("#game").classList.remove("hidden");
+      $("#roundLabel").textContent = `Раунд ${st.rNo}: ${st.r.title} · вопрос ${st.qNo}/${st.qCount}`;
+      const m = getMedia(st.q);
+      if (m && m.video) {
+        g.phase = "watch"; publish();
+        gv.src = m.url; gv.classList.remove("hidden"); gv.controls = false; gv.currentTime = 0;
+        $("#playBtn").textContent = `▶ Смотреть фрагмент ${st.qNo}`; $("#playBtn").classList.remove("hidden");
+        if (st.q.warning && st.q.warning.trim()) { $("#bigText").textContent = st.q.warning.trim(); $("#bigWrap").classList.remove("hidden");
+          $("#bigWrap").style.cssText += ";position:absolute;inset:0;justify-content:center;background:rgba(0,0,0,.85)"; $("#playBtn").style.top = "70%"; }
+        else { $("#playBtn").style.top = ""; }
+        $("#playBtn").onclick = () => { $("#playBtn").classList.add("hidden"); $("#bigWrap").classList.add("hidden"); $("#bigWrap").style.cssText = "display:flex;flex-direction:column;align-items:center"; playVideo(st); };
+      } else {
+        if (m) { $("#gimg").src = m.url; $("#gimg").classList.remove("hidden"); }
+        else { $("#bigText").textContent = st.q.text; $("#bigWrap").classList.remove("hidden"); }
+        ask(st);
+      }
+    }
+    $("#rulesGo").onclick = () => next();
+
+    function playVideo(st) {
+      const stop = parseNum(st.q.stop);
+      g.stopAt = isFinite(stop) && stop > 0 ? stop : null;
+      gv.onended = () => { if (g.phase === "watch") ask(st); };
+      gv.play().catch(() => {});
+      cancelAnimationFrame(g.raf);
+      const tick = () => { if (g.phase !== "watch") return;
+        if (g.stopAt !== null && gv.currentTime >= g.stopAt - 0.04) { gv.pause(); gv.currentTime = g.stopAt; ask(st); return; }
+        g.raf = requestAnimationFrame(tick); };
+      g.raf = requestAnimationFrame(tick);
+    }
+
+    function ask(st) {
+      g.phase = "question"; gv.pause();
+      g.qid = rid(6); g.answers = {}; g.res = {}; g.right = ""; g.qStart = Date.now(); g.paused = false;
+      g.perm = [0, 1, 2, 3];
+      const m = getMedia(st.q);
+      if (m && m.video) $("#freeze").classList.remove("hidden");
+      const type = st.r.type;
+      $("#answers").innerHTML = ""; $("#reveal").innerHTML = "";
+      if (type === "creative") {
+        $("#bigText").textContent = st.q.text; $("#bigWrap").classList.remove("hidden");
+        $("#bigTimerSlot").appendChild($("#timer")); $("#timer").classList.add("huge");
+        $("#qtext").classList.add("hidden"); $("#panel").classList.remove("hidden");
+        startTimer(st.r.time);
+        setControls([["⏸ Пауза", togglePause, false], ["Время вышло → дальше", reveal, true]]);
+        publish(); return;
+      }
+      const showText = !!(m || st.r.type === "mc");
+      $("#qtext").textContent = st.q.text.trim() ? (m && m.video && type === "mc" ? `«${st.q.text.trim().replace(/[.…\s]+$/, "")}…»` : st.q.text) : (type === "mc" && m && m.video ? "Как продолжится фраза?" : "");
+      $("#qtext").classList.toggle("hidden", !showText && !(m));
+      if (!m) { $("#qtext").classList.add("hidden"); }
+      if (type === "mc") {
+        g.perm.forEach((k, pos) => {
+          const b = document.createElement("div"); b.className = "ans c" + pos; b.dataset.k = k;
+          b.innerHTML = `<span class="shape">${SHAPES[pos]}</span><span></span><span class="cnt hidden"></span>`;
+          b.children[1].textContent = st.q.options[k]; $("#answers").appendChild(b);
+        });
+        if (!m) { $("#qtext").classList.remove("hidden"); $("#bigWrap").classList.add("hidden"); $("#bigText").textContent = "";
+          $("#gimg").classList.add("hidden");
+          $("#bigText").textContent = st.q.text; $("#bigWrap").classList.remove("hidden"); $("#qtext").classList.add("hidden"); }
+      } else {
+        const hint = document.createElement("div"); hint.className = "hint"; hint.style.cssText = "text-align:center;font-size:22px";
+        hint.textContent = type === "number" ? (isTimeQ(st.q) ? "Введите время на телефоне (чч:мм:сс)" : "Введите число на телефоне") : "Впишите ответ на телефоне";
+        $("#answers").appendChild(hint);
+        $("#answers").style.display = "block";
+      }
+      if (type === "mc") $("#answers").style.display = "";
+      $("#panel").classList.remove("hidden");
+      $("#answeredBox").classList.toggle("hidden", !g.order.length);
+      updateAnswered();
+      setControls([["Показать ответ", reveal, true]]);
+      startTimer(st.r.time);
+      publish();
+    }
+    function updateAnswered() { $("#answeredN").textContent = `${Object.keys(g.answers).length}/${g.order.length}`; }
+
+    function startTimer(sec) {
+      clearInterval(g.timerId);
+      g.left = sec; const t = $("#timer");
+      t.textContent = fmtTime(g.left); t.classList.remove("hidden", "low");
+      g.timerId = setInterval(() => {
+        if (g.paused) return;
+        g.left--; t.textContent = fmtTime(Math.max(0, g.left)); t.classList.toggle("low", g.left <= 5 || (sec > 60 && g.left <= 30));
+        if (g.left <= 0) { clearInterval(g.timerId); t.textContent = "0"; reveal(); }
+      }, 1000);
+    }
+    function togglePause() {
+      g.paused = !g.paused;
+      const b = [...document.querySelectorAll("#controls .btn")].find(x => /Пауза|Продолжить/.test(x.textContent));
+      if (b) b.textContent = g.paused ? "▶ Продолжить" : "⏸ Пауза";
+      publish();
+    }
+
+    const norm = s => String(s).toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/-/g, " ").replace(/\s+/g, " ").trim();
+    function textOk(val, accept) {
+      const a = norm(val); if (!a) return false;
+      return accept.split(",").map(norm).filter(Boolean).some(v => a === v || (" " + a + " ").includes(" " + v + " "));
+    }
+
+    function scoreQuestion(st) {
+      const type = st.r.type, q = st.q, res = {};
+      if (type === "mc") {
+        Object.entries(g.answers).forEach(([id, a]) => res[id] = { pts: g.perm[a.pos] === q.correct ? 1 : 0, pos: a.pos });
+        g.right = q.options[q.correct];
+      } else if (type === "text") {
+        Object.entries(g.answers).forEach(([id, a]) => res[id] = { pts: (q.accept2 && textOk(a.val, q.accept2)) ? 2 : textOk(a.val, q.accept) ? 1 : 0, val: a.val });
+        g.right = q.accept.split(",")[0].trim();
+      } else if (type === "number") {
+        const ans = parseNum(q.answer);
+        const vals = Object.entries(g.answers).map(([id, a]) => [id, a.val, parseNum(a.val)]);
+        const exact = vals.filter(([, , n]) => n === ans);
+        if (exact.length) vals.forEach(([id, v, n]) => res[id] = { pts: n === ans ? 2 : 0, val: v, exact: true });
+        else {
+          const ds = vals.filter(([, , n]) => isFinite(n)).map(([, , n]) => Math.abs(n - ans));
+          const best = ds.length ? Math.min(...ds) : null;
+          vals.forEach(([id, v, n]) => res[id] = { pts: best !== null && isFinite(n) && Math.abs(n - ans) === best ? 1 : 0, val: v, exact: false });
+        }
+        g.right = String(q.answer).trim();
+      }
+      return res;
+    }
+
+    function reveal() {
+      if (g.phase !== "question") return;
+      const st = cur(); g.phase = "reveal"; clearInterval(g.timerId);
+      $("#timer").classList.add("hidden"); $("#answeredBox").classList.add("hidden");
+      if (st.r.type === "creative") {
+        $("#timer").classList.remove("hidden"); $("#timer").textContent = "⏰";
+        g.res = {}; publish();
+        setControls([["Таблица лидеров →", next, true]]); return;
+      }
+      g.res = scoreQuestion(st); g.qres[st.q.id] = Object.fromEntries(Object.entries(g.res).map(([id, r]) => [id, r.pts]));
+      saveGame();
+      drawReveal(st);
+      publish();
+      const m = getMedia(st.q);
+      const canContinue = m && m.video && g.stopAt !== null && gv.duration && g.stopAt < gv.duration - 0.2;
+      const btns = [];
+      if (canContinue) {
+        // Show the real continuation right away: the scene plays on with the right answer highlighted.
+        setTimeout(() => { if (g.phase === "reveal") { $("#freeze").classList.add("hidden"); gv.play().catch(() => {}); } }, 1200);
+        btns.push(["⟲ Ещё раз с момента стоп-кадра", () => { $("#freeze").classList.add("hidden"); gv.currentTime = Math.max(0, g.stopAt - 3); gv.play().catch(() => {}); }, false]);
+      }
+      btns.push([st.qNo === st.qCount ? "Итоги раунда →" : "Следующий вопрос →", () => { gv.pause(); next(); }, true]);
+      setControls(btns);
+    }
+
+    function drawReveal(st) {
+      const type = st.r.type;
+      if (st.q.note && st.q.note.trim()) {
+        const n = document.createElement("div"); n.className = "hint"; n.style.cssText = "text-align:center;font-size:18px;margin-top:10px";
+        n.textContent = "💡 " + st.q.note.trim();
+        setTimeout(() => { const rv = $("#reveal"); rv.classList.remove("hidden"); rv.appendChild(n); }, 0);
+      }
+      if (type === "mc") {
+        const counts = [0, 0, 0, 0]; Object.values(g.res).forEach(r => counts[r.pos]++);
+        document.querySelectorAll(".ans").forEach((b, pos) => {
+          const k = +b.dataset.k; b.classList.toggle("correct", k === st.q.correct); b.classList.toggle("dim", k !== st.q.correct);
+          const c = b.querySelector(".cnt"); if (g.order.length) { c.textContent = counts[pos]; c.classList.remove("hidden"); }
+        });
+        return;
+      }
+      $("#answers").innerHTML = "";
+      const rv = $("#reveal"); rv.innerHTML = ""; rv.classList.remove("hidden");
+      const right = document.createElement("div"); right.className = "right"; right.textContent = g.right; rv.appendChild(right);
+      if (type === "number" && Object.keys(g.res).length && !Object.values(g.res).some(r => r.exact)) {
+        const n = document.createElement("div"); n.className = "hint"; n.style.cssText = "font-size:18px;margin-bottom:8px";
+        n.textContent = "Точно никто не угадал: 1 балл тем, кто ближе всех"; rv.appendChild(n);
+      }
+      if (type === "text" && Object.keys(g.res).length) {
+        const n = document.createElement("div"); n.className = "hint"; n.style.cssText = "font-size:15px;margin-bottom:8px";
+        n.textContent = "Нажмите на ответ, чтобы засчитать или снять балл"; rv.appendChild(n);
+      }
+      const list = document.createElement("div"); list.className = "alist";
+      let entries = Object.entries(g.res);
+      if (type === "number") { const a = parseNum(st.q.answer); entries.sort((x, y) => Math.abs(parseNum(x[1].val) - a) - Math.abs(parseNum(y[1].val) - a)); }
+      entries.forEach(([id, r]) => {
+        const c = document.createElement("span"); c.className = "achip" + (r.pts ? " ok" : "") + (type === "text" ? " click" : "");
+        c.textContent = `${g.players[id] ? g.players[id].name : "?"}: ${r.val}`;
+        const sm = document.createElement("small"); sm.textContent = r.pts ? `+${r.pts}` : ""; c.appendChild(sm);
+        if (type === "text") c.onclick = () => {
+          r.pts = r.pts === 0 ? 1 : (r.pts === 1 && st.q.accept2.trim()) ? 2 : 0; g.qres[st.q.id][id] = r.pts; saveGame();
+          c.classList.toggle("ok", !!r.pts); sm.textContent = r.pts ? "+" + r.pts : ""; publish();
+        };
+        list.appendChild(c);
+      });
+      if (!entries.length) { const n = document.createElement("div"); n.className = "hint"; n.textContent = "Ответов нет"; list.appendChild(n); }
+      rv.appendChild(list);
+    }
+
+    function showBoard(st) {
+      g.phase = st.final ? "end" : "board"; publish();
+      $("#boardScr").classList.remove("hidden");
+      $("#boardTitle").textContent = st.final ? "🏆 Итоги квиза" : `Итоги раунда ${st.rNo}`;
+      $("#boardNext").textContent = st.final ? "Закончить" : "Следующий раунд →";
+      drawBoard(st);
+    }
+    function drawBoard(st) {
+      const { ids, t } = ranks();
+      $("#boardSub").textContent = st.final ? (ids.length ? `Победитель: ${g.players[ids[0]].name}!` : "")
+        : "Кнопками + и − можно добавить или снять баллы (например, за креативный раунд)";
+      const ol = $("#board"); ol.innerHTML = "";
+      ids.forEach(id => {
+        const li = document.createElement("li");
+        li.innerHTML = `<span class="nm"></span><span class="pt"></span><span class="adj"><button title="Снять балл">−</button><button title="Добавить балл">＋</button></span>`;
+        li.querySelector(".nm").textContent = g.players[id].name; li.querySelector(".pt").textContent = t[id];
+        const [minus, plus] = li.querySelectorAll(".adj button");
+        minus.onclick = () => { g.adj[id] = (g.adj[id] || 0) - 1; saveGame(); publish(); drawBoard(st); };
+        plus.onclick = () => { g.adj[id] = (g.adj[id] || 0) + 1; saveGame(); publish(); drawBoard(st); };
+        ol.appendChild(li);
+      });
+      if (!ids.length) { const li = document.createElement("li"); li.textContent = "Игроков нет"; ol.appendChild(li); }
+    }
+    $("#boardNext").onclick = () => { if (cur().final) { localStorage.removeItem(GAME_STORE); exitGame(false); } else next(); };
+
+    function setControls(list) {
+      const c = $("#controls"); c.innerHTML = "";
+      list.forEach(([label, fn, primary]) => { const b = document.createElement("button");
+        b.className = "btn" + (primary ? " primary" : ""); b.textContent = label; b.onclick = fn; c.appendChild(b); });
+    }
+    function stopLoops() { cancelAnimationFrame(g.raf); clearInterval(g.timerId); }
+    function exitGame(ask) {
+      if (ask && !confirm("Выйти из игры? Её можно будет продолжить с того же места: нажмите «Открыть игру» ещё раз.")) return;
+      stopLoops(); gv.pause();
+      if (g.phase === "end") { g.phase = "closed"; publish(); g.phase = ""; }
+      else g.phase = "paused-setup";
+      hideAllScreens(); $("#boardScr").classList.add("hidden");
+      $("#setup").classList.remove("hidden");
+      if (document.fullscreenElement) document.exitFullscreen();
+    }
+    $("#exitBtn").onclick = () => exitGame(true);
+    const toggleFS = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+    $("#fsBtn").onclick = toggleFS;
+    document.addEventListener("keydown", e => {
+      if (!$("#setup").classList.contains("hidden") || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+      if ("fFаА".includes(e.key)) toggleFS();
+      if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        const scr = ["#lobby", "#rulesScr", "#boardScr"].find(s => !$(s).classList.contains("hidden"));
+        if (scr) { const b = $(scr + " .btn.primary"); b && b.click(); return; }
+        if (!$("#playBtn").classList.contains("hidden")) return $("#playBtn").click();
+        const p = document.querySelector("#controls .btn.primary"); if (p) p.click();
+      }
+    });
+    window.addEventListener("beforeunload", e => { if (g.phase && !["end", "closed", "", "paused-setup"].includes(g.phase)) { e.preventDefault(); e.returnValue = ""; } });
+
+    loadMedia().then(renderSetup);
+    renderSetup();
+  }
+})();
+</script>
+</body>
+</html>
